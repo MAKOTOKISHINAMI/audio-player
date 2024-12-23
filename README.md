@@ -1,3 +1,3 @@
 # Block Breaker Game
 
-[Play the Game](https://<Makotokishinami>.github.io/<リポジトリ名>)
+[Play the Game](https://<MAKOTOKISHINAMI/>.github.io/<audio-player>)
