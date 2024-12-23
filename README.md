@@ -1,2 +1,3 @@
-BLOCK
-[Contribution guidelines for this project](docs/audioplayer.html)
+# Block Breaker Game
+
+[Play the Game](https://<Makotokishinami>.github.io/<リポジトリ名>)
