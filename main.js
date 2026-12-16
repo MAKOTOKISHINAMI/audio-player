@@ -30,7 +30,7 @@ scene.background = new THREE.Color(0xa9cdee);
 scene.fog = new THREE.Fog(0xa9cdee, 80, 260);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, .05, 300);
 camera.rotation.order = 'YXZ';
-scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.7));
+scene.add(new THREE.HemisphereLight(0xfff3e0, 0x8a8070, 1.7));
 const sun = new THREE.DirectionalLight(0xffffff, 1.1); sun.position.set(-25, 45, 20); scene.add(sun);
 
 // GDevelop座標のまま入れて、world行列で three(y-up, m)へ変換する
@@ -64,15 +64,20 @@ let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 214748364
 // 商品棚の引き出し前面: 段ボール色の枠 + 窓 + ラベル (0=青 1=オレンジ 2=空)
 function drawerTexture(variant) {
   const [c, g] = mkCanvas(256, 128);
-  g.fillStyle = '#d3a566'; g.fillRect(0, 0, 256, 128);
+  g.fillStyle = '#d9a95c'; g.fillRect(0, 0, 256, 128);
   for (let k = 0; k < 500; k++) { g.fillStyle = rnd() < .5 ? 'rgba(255,230,170,.18)' : 'rgba(90,50,10,.15)'; g.fillRect(rnd() * 256, rnd() * 128, 2, 2); }
   g.fillStyle = 'rgba(255,235,180,.55)'; g.fillRect(0, 0, 256, 4); g.fillRect(0, 0, 4, 128);
   g.fillStyle = 'rgba(80,45,10,.45)'; g.fillRect(0, 124, 256, 4); g.fillRect(252, 0, 4, 128);
+  if (variant === 3) {                                                     // 最下段: 無地の扉(わずかな目地)
+    g.strokeStyle = 'rgba(90,55,15,.35)'; g.lineWidth = 3; g.strokeRect(10, 10, 236, 108);
+    g.fillStyle = 'rgba(255,235,185,.10)'; g.fillRect(13, 13, 230, 102);
+    return toTex(c);
+  }
   const x0 = 24, y0 = 18, w = 208, h = 92;
   g.fillStyle = '#4a2f12'; g.fillRect(x0, y0, w, h);                       // 窓の奥(影)
   g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x0, y0, w, 7); g.fillRect(x0, y0, 7, h);
   if (variant < 2) {
-    const col = variant === 0 ? '#2b45b0' : '#ea7a1f';
+    const col = variant === 0 ? '#1f55c4' : '#f08418';
     g.fillStyle = col; g.fillRect(x0 + 10, y0 + 9, w - 20, h - 22);        // ラベル
     g.fillStyle = '#fff'; g.beginPath(); g.ellipse(x0 + 40, y0 + 46, 26, 31, 0, 0, 7); g.fill();   // 白い丸(商品写真)
     for (let k = 0; k < 4; k++) { g.fillStyle = ['#d33', '#333', '#e9a', '#e92'][k]; g.beginPath(); g.arc(x0 + 30 + (k % 2) * 20, y0 + 36 + ((k / 2) | 0) * 22, 6, 0, 7); g.fill(); }
@@ -87,10 +92,10 @@ function drawerTexture(variant) {
 // 天井: 炭色の壁紙(細い筋目)。実物写真に合わせる。端でつながるよう上下左右にずらして描く
 function ceilingTexture() {
   const [c, g] = mkCanvas(256, 256);
-  g.fillStyle = '#3b3c41'; g.fillRect(0, 0, 256, 256);
+  g.fillStyle = '#423c37'; g.fillRect(0, 0, 256, 256);
   for (let k = 0; k < 420; k++) {
     const x = rnd() * 256, y = rnd() * 256, len = 18 + rnd() * 50, ang = -1.05 + (rnd() - .5) * .35;
-    g.strokeStyle = rnd() < .6 ? 'rgba(190,192,200,' + (.05 + rnd() * .08) + ')' : 'rgba(10,10,14,' + (.12 + rnd() * .12) + ')'; g.lineWidth = 1;
+    g.strokeStyle = rnd() < .6 ? 'rgba(210,190,170,' + (.03 + rnd() * .05) + ')' : 'rgba(10,8,6,' + (.08 + rnd() * .08) + ')'; g.lineWidth = 1;
     for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) { g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + Math.cos(ang) * len, y + oy + Math.sin(ang) * len); g.stroke(); }
   }
   return toTex(c);
@@ -111,9 +116,17 @@ function carpetTexture() {
 }
 const cubes = data.instances.filter(i => i.kind === 'cube' && !HIDDEN.has(i.name));
 // 実物の写真に合わせた補正 (不要なら該当行を消すと元データどおりに戻る)
-const drawerVariant = i => { const h = Math.abs(Math.sin(i.x * 12.9898 + i.y * 78.233 + i.z * 37.719) * 43758.5453) % 1; return h < .5 ? 0 : h < .75 ? 1 : 2; };
+const hash01 = i => Math.abs(Math.sin(i.x * 12.9898 + i.y * 78.233 + i.z * 37.719) * 43758.5453) % 1;
+// 実物: 最下段=無地の扉 / 下の2〜3段=空の窓が多い / 上の段=ラベル(通路の片側は青、反対側はオレンジ)
+function drawerVariant(i) {
+  const L = Math.round((i.z - 60) / 30), h = hash01(i), label = i.angle === 180 ? 1 : 0;
+  if (L <= 0) return 3;
+  if (L === 1) return h < .8 ? 2 : label;
+  if (L === 2) return h < .5 ? 2 : label;
+  return h < .12 ? 2 : label;
+}
 for (const i of cubes) {
-  if (i.name === '商品棚') i.faces = { ...i.faces, bottom: 'proc:drawer' + drawerVariant(i) };             // 引き出しの前面(通路側)に窓とラベル
+  if (i.name === '商品棚') i.faces = { ...i.faces, bottom: 'proc:drawer' + drawerVariant(i), top: i.faces.front };   // 前面=窓付き、背面(top)は無地の段ボール色             // 引き出しの前面(通路側)に窓とラベル
   else if (i.name === '屋根' && i.z >= 450) { i.visible = { ...i.visible, back: true }; i.faces = { ...i.faces, back: 'proc:ceiling' }; }   // 天井(下側)
   else if (i.name === 'Floor') i.faces = { ...i.faces, front: 'proc:carpet' };                          // 灰色の市松カーペット
   else if (i.name === '大理石' && i.d <= 30 && i.rx % 180 === 0) i.faces = { ...i.faces, front: '' };      // 階段の踏面は白(大理石は蹴上げ側)
@@ -122,7 +135,7 @@ const texPaths = [...new Set(cubes.flatMap(i => Object.entries(i.faces).filter((
 let n = 0;
 const texs = new Map();
 await Promise.all(texPaths.map(async p => { texs.set(p, await loadTex(p)); loadtext.textContent = `画像を読み込み中… ${++n}/${texPaths.length}`; }));
-for (const v of [0, 1, 2]) texs.set('proc:drawer' + v, drawerTexture(v));
+for (const v of [0, 1, 2, 3]) texs.set('proc:drawer' + v, drawerTexture(v));
 texs.set('proc:carpet', carpetTexture());
 texs.set('proc:ceiling', ceilingTexture());
 const texInfo = p => p === 'proc:carpet' ? { w: 100, h: 100 } : p === 'proc:ceiling' ? { w: 200, h: 200 } : TEX[p] && texs.get(p) ? { w: TEX[p].w, h: TEX[p].h } : null;
@@ -158,6 +171,20 @@ for (const b of batches.values()) {
   mesh.frustumCulled = false;       // 焼き込みメッシュは範囲が広いので常時描画
   if (GLASS.has(b.meta.i.name)) mesh.renderOrder = 2;
   world.add(mesh);
+}
+
+
+// ---------------- ダウンライト(天井の丸い照明) ----------------
+{
+  const pos = [];
+  for (const i of cubes) if (i.name === '屋根' && i.z >= 450 && i.z <= 520) {
+    const nx = Math.max(1, Math.floor(i.w / 260)), ny = Math.max(1, Math.floor(i.h / 260));
+    for (let a = 0; a < nx; a++) for (let b = 0; b < ny; b++) pos.push([(i.x + (a + .5) * i.w / nx) / 100, i.z / 100 - .02, (i.y + (b + .5) * i.h / ny) / 100]);
+  }
+  const geo = new THREE.CircleGeometry(.14, 16); geo.rotateX(Math.PI / 2);          // 下向き
+  const lamps = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xfff1cc }), pos.length);
+  const m = new THREE.Matrix4(); pos.forEach((p, k) => lamps.setMatrixAt(k, m.makeTranslation(p[0], p[1], p[2])));
+  lamps.frustumCulled = false; scene.add(lamps);
 }
 
 // ---------------- 当たり判定(壁のOBB, GD座標) ----------------
