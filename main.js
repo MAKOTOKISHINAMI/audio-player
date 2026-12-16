@@ -6,7 +6,7 @@ const status = $('#status'), loadtext = $('#loadtext');
 
 // ---------------- 元プロジェクトから取れなかった設定(必要ならここを調整) ----------------
 // 面テクスチャを「タイル状に繰り返す」立方体。scene-data.json には繰り返し設定が含まれていないため推定。
-const REPEAT_OBJECTS = new Set(['大理石', '壁2']);
+const REPEAT_OBJECTS = new Set(['大理石', '壁2', 'Floor', '屋根']);
 // 面の画像の向き。多くの立方体は 'Z'(縦面で画像の上が上)。壁2のみ 'Y'。
 const ORIENT_Y = new Set(['壁2']);
 // 半透明で描くもの
@@ -26,8 +26,8 @@ renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 document.body.appendChild(renderer.domElement);
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x9eabb5);
-scene.fog = new THREE.Fog(0x9eabb5, 60, 220);
+scene.background = new THREE.Color(0xa9cdee);
+scene.fog = new THREE.Fog(0xa9cdee, 80, 260);
 const camera = new THREE.PerspectiveCamera(72, innerWidth / innerHeight, .05, 300);
 camera.rotation.order = 'YXZ';
 scene.add(new THREE.HemisphereLight(0xffffff, 0x8a8478, 1.7));
@@ -56,12 +56,76 @@ async function loadTex(path) {
   }).catch(() => null) : Promise.resolve(null);
   texCache.set(path, p); return p;
 }
+
+// ---------------- 実物写真に合わせた手描きテクスチャ ----------------
+function mkCanvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; }
+function toTex(c) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; return t; }
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+// 商品棚の引き出し前面: 段ボール色の枠 + 窓 + ラベル (0=青 1=オレンジ 2=空)
+function drawerTexture(variant) {
+  const [c, g] = mkCanvas(256, 128);
+  g.fillStyle = '#d3a566'; g.fillRect(0, 0, 256, 128);
+  for (let k = 0; k < 500; k++) { g.fillStyle = rnd() < .5 ? 'rgba(255,230,170,.18)' : 'rgba(90,50,10,.15)'; g.fillRect(rnd() * 256, rnd() * 128, 2, 2); }
+  g.fillStyle = 'rgba(255,235,180,.55)'; g.fillRect(0, 0, 256, 4); g.fillRect(0, 0, 4, 128);
+  g.fillStyle = 'rgba(80,45,10,.45)'; g.fillRect(0, 124, 256, 4); g.fillRect(252, 0, 4, 128);
+  const x0 = 24, y0 = 18, w = 208, h = 92;
+  g.fillStyle = '#4a2f12'; g.fillRect(x0, y0, w, h);                       // 窓の奥(影)
+  g.fillStyle = 'rgba(0,0,0,.35)'; g.fillRect(x0, y0, w, 7); g.fillRect(x0, y0, 7, h);
+  if (variant < 2) {
+    const col = variant === 0 ? '#2b45b0' : '#ea7a1f';
+    g.fillStyle = col; g.fillRect(x0 + 10, y0 + 9, w - 20, h - 22);        // ラベル
+    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(x0 + 40, y0 + 46, 26, 31, 0, 0, 7); g.fill();   // 白い丸(商品写真)
+    for (let k = 0; k < 4; k++) { g.fillStyle = ['#d33', '#333', '#e9a', '#e92'][k]; g.beginPath(); g.arc(x0 + 30 + (k % 2) * 20, y0 + 36 + ((k / 2) | 0) * 22, 6, 0, 7); g.fill(); }
+    g.fillStyle = 'rgba(255,255,255,.92)'; g.fillRect(x0 + 80, y0 + 20, 100, 9); g.fillRect(x0 + 80, y0 + 38, 70, 6); g.fillRect(x0 + 80, y0 + 52, 90, 5); g.fillRect(x0 + 80, y0 + 66, 60, 5);
+  } else {
+    const gr = g.createLinearGradient(0, y0, 0, y0 + h); gr.addColorStop(0, '#8d6b42'); gr.addColorStop(1, '#3b2a18');
+    g.fillStyle = gr; g.fillRect(x0 + 8, y0 + 8, w - 16, h - 16);
+  }
+  g.fillStyle = 'rgba(255,255,255,.14)'; g.beginPath(); g.moveTo(x0, y0 + h); g.lineTo(x0 + 70, y0); g.lineTo(x0 + 110, y0); g.lineTo(x0 + 40, y0 + h); g.fill();   // ガラスの反射
+  return toTex(c);
+}
+// 天井: 炭色の壁紙(細い筋目)。実物写真に合わせる。端でつながるよう上下左右にずらして描く
+function ceilingTexture() {
+  const [c, g] = mkCanvas(256, 256);
+  g.fillStyle = '#3b3c41'; g.fillRect(0, 0, 256, 256);
+  for (let k = 0; k < 420; k++) {
+    const x = rnd() * 256, y = rnd() * 256, len = 18 + rnd() * 50, ang = -1.05 + (rnd() - .5) * .35;
+    g.strokeStyle = rnd() < .6 ? 'rgba(190,192,200,' + (.05 + rnd() * .08) + ')' : 'rgba(10,10,14,' + (.12 + rnd() * .12) + ')'; g.lineWidth = 1;
+    for (const ox of [-256, 0, 256]) for (const oy of [-256, 0, 256]) { g.beginPath(); g.moveTo(x + ox, y + oy); g.lineTo(x + ox + Math.cos(ang) * len, y + oy + Math.sin(ang) * len); g.stroke(); }
+  }
+  return toTex(c);
+}
+// 2階以上の床: 灰色の市松カーペット(1枚=50cm角、2x2で100cm)
+function carpetTexture() {
+  const [c, g] = mkCanvas(256, 256);
+  for (let ty = 0; ty < 2; ty++) for (let tx = 0; tx < 2; tx++) {
+    const light = (tx + ty) % 2 === 0;
+    g.fillStyle = light ? '#c9cbd0' : '#8f929a'; g.fillRect(tx * 128, ty * 128, 128, 128);
+    g.save(); g.beginPath(); g.rect(tx * 128, ty * 128, 128, 128); g.clip();      // 織り目は自分のマスの中だけに描く
+    g.strokeStyle = light ? 'rgba(255,255,255,.35)' : 'rgba(255,255,255,.18)'; g.lineWidth = 1;     // 織り目
+    for (let k = -128; k < 128; k += 4) { g.beginPath(); if (tx === ty) { g.moveTo(tx * 128 + k, ty * 128); g.lineTo(tx * 128 + k + 128, ty * 128 + 128); } else { g.moveTo(tx * 128 + k + 128, ty * 128); g.lineTo(tx * 128 + k, ty * 128 + 128); } g.stroke(); }
+    g.restore();
+  }
+  g.strokeStyle = 'rgba(0,0,0,.18)'; g.lineWidth = 2; g.strokeRect(1, 1, 254, 254); g.beginPath(); g.moveTo(128, 0); g.lineTo(128, 256); g.moveTo(0, 128); g.lineTo(256, 128); g.stroke();
+  return toTex(c);
+}
 const cubes = data.instances.filter(i => i.kind === 'cube' && !HIDDEN.has(i.name));
+// 実物の写真に合わせた補正 (不要なら該当行を消すと元データどおりに戻る)
+const drawerVariant = i => { const h = Math.abs(Math.sin(i.x * 12.9898 + i.y * 78.233 + i.z * 37.719) * 43758.5453) % 1; return h < .5 ? 0 : h < .75 ? 1 : 2; };
+for (const i of cubes) {
+  if (i.name === '商品棚') i.faces = { ...i.faces, bottom: 'proc:drawer' + drawerVariant(i) };             // 引き出しの前面(通路側)に窓とラベル
+  else if (i.name === '屋根' && i.z >= 450) { i.visible = { ...i.visible, back: true }; i.faces = { ...i.faces, back: 'proc:ceiling' }; }   // 天井(下側)
+  else if (i.name === 'Floor') i.faces = { ...i.faces, front: 'proc:carpet' };                          // 灰色の市松カーペット
+  else if (i.name === '大理石' && i.d <= 30 && i.rx % 180 === 0) i.faces = { ...i.faces, front: '' };      // 階段の踏面は白(大理石は蹴上げ側)
+}
 const texPaths = [...new Set(cubes.flatMap(i => Object.entries(i.faces).filter(([f, p]) => p && i.visible[f]).map(([, p]) => p)))];
 let n = 0;
 const texs = new Map();
 await Promise.all(texPaths.map(async p => { texs.set(p, await loadTex(p)); loadtext.textContent = `画像を読み込み中… ${++n}/${texPaths.length}`; }));
-const texInfo = p => TEX[p] && texs.get(p) ? { w: TEX[p].w, h: TEX[p].h } : null;
+for (const v of [0, 1, 2]) texs.set('proc:drawer' + v, drawerTexture(v));
+texs.set('proc:carpet', carpetTexture());
+texs.set('proc:ceiling', ceilingTexture());
+const texInfo = p => p === 'proc:carpet' ? { w: 100, h: 100 } : p === 'proc:ceiling' ? { w: 200, h: 200 } : TEX[p] && texs.get(p) ? { w: TEX[p].w, h: TEX[p].h } : null;
 
 // ---------------- 立方体(マテリアルごとに1メッシュへ焼き込み) ----------------
 loadtext.textContent = '建物を組み立て中…';
@@ -71,7 +135,7 @@ function getMaterial(b) {
   const key = b.key;
   if (matCache.has(key)) return matCache.get(key);
   const glass = GLASS.has(i.name);
-  const opts = { color: parseTint(i.tint), map: path ? texs.get(path) || null : null, side: THREE.FrontSide };
+  const opts = { color: parseTint(i.tint).multiply(i.name === 'wood' ? new THREE.Color(1.9, 1.2, 1.0) : new THREE.Color(1, 1, 1)), map: path ? texs.get(path) || null : null, side: THREE.FrontSide };
   if (glass) { opts.transparent = true; opts.depthWrite = false; }
   else if (/\.png$/i.test(path)) opts.alphaTest = .05;
   const m = i.materialType === 'Basic' ? new THREE.MeshBasicMaterial(opts)
