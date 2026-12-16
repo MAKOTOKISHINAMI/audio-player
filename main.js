@@ -136,8 +136,8 @@ const start = data.camera;                     // GD座標 (x,y,z,angle)
 // スタート位置の床上面(Floorの上面)を探す
 const floors = cubes.filter(i => i.name === 'Floor' && start.x >= i.x && start.x <= i.x + i.w && start.y >= i.y && start.y <= i.y + i.h);
 const floorTop = floors.length ? Math.max(...floors.map(f => f.z + f.d)) : start.z;
-const eyeY = floorTop / 100 + EYE_HEIGHT;
-camera.position.set(start.x / 100, eyeY, start.y / 100);
+let feetY = floorTop / 100, vy = 0;           // 足元の高さ(m)と落下速度
+camera.position.set(start.x / 100, feetY + EYE_HEIGHT, start.y / 100);
 // GDの前方向は (cos a, sin a) → three(x, z)。three のカメラは yaw=0 で -z を向く
 let yaw = -(start.angle * D2R + Math.PI / 2), pitch = 0;
 camera.rotation.set(pitch, yaw, 0);
@@ -145,10 +145,34 @@ let clip = true;
 const setClip = v => { clip = v; $('#clipBtn').textContent = '壁: ' + (v ? 'ON' : 'OFF'); };
 $('#clipBtn').onclick = () => setClip(!clip);
 
+// ---------------- 床の当たり判定: 上面が水平な立方体の上に立つ(段差・階段・落下) ----------------
+const NOT_FLOOR = new Set(['商品棚', 'Camera', 'ガラス', '窓', '屋根']);
+const floorBoxes = cubes.filter(i => !NOT_FLOOR.has(i.name) && i.rx % 180 === 0 && i.ry % 180 === 0 && i.w > 5 && i.h > 5).map(i => ({
+  cx: i.x + i.w / 2, cy: i.y + i.h / 2, hw: i.w / 2, hh: i.h / 2, a: i.angle * D2R, top: (i.z + i.d) / 100,
+}));
+const STEP_UP = 0.55, GRAVITY = 24, FALL_LIMIT = -60;
+function groundHeight(x, z) {                      // x,z: three座標(m)。足元+STEP_UP以下で最も高い上面
+  const gx = x * 100, gy = z * 100; let best = null;
+  for (const f of floorBoxes) {
+    if (f.top > feetY + STEP_UP || (best !== null && f.top <= best)) continue;
+    const c = Math.cos(-f.a), sn = Math.sin(-f.a), dx = gx - f.cx, dy = gy - f.cy;
+    if (Math.abs(dx * c - dy * sn) <= f.hw && Math.abs(dx * sn + dy * c) <= f.hh) best = f.top;
+  }
+  return best;
+}
+function updateVertical(dt) {
+  const g = groundHeight(camera.position.x, camera.position.z);
+  if (!clip) { camera.position.y = feetY + EYE_HEIGHT; return; }      // 壁OFF中は高さ固定(自由に歩ける)
+  if (g !== null && feetY <= g + 0.02 && vy <= 0) { feetY += Math.min(g - feetY, 12 * dt + 0.05) ; if (g - feetY < 0.001) feetY = g; vy = 0; }
+  else { vy -= GRAVITY * dt; feetY += vy * dt; if (g !== null && feetY <= g) { feetY = g; vy = 0; } }
+  if (feetY < FALL_LIMIT) { feetY = floorTop / 100; vy = 0; camera.position.x = start.x / 100; camera.position.z = start.y / 100; }
+  camera.position.y = feetY + EYE_HEIGHT;
+}
+
 function collide() {
   if (!clip) return;
-  const px = camera.position.x * 100, py = camera.position.z * 100, pz = camera.position.y * 100;
-  const r = PLAYER_RADIUS * 100, zlo = pz - EYE_HEIGHT * 100 + 25, zhi = pz;
+  const px = camera.position.x * 100, py = camera.position.z * 100;
+  const r = PLAYER_RADIUS * 100, zlo = feetY * 100 + 40, zhi = (feetY + EYE_HEIGHT) * 100;
   let x = px, y = py;
   for (let pass = 0; pass < 2; pass++) for (const s of solids) {
     if (s.z1 < zlo || s.z0 > zhi) continue;
@@ -237,7 +261,7 @@ function animate() {
   fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)); right.set(Math.cos(yaw), 0, -Math.sin(yaw));
   camera.position.addScaledVector(fwd, f * WALK_SPEED * dt).addScaledVector(right, s * WALK_SPEED * dt);
   collide();
-  camera.position.y = eyeY;
+  updateVertical(dt);
   renderer.render(scene, camera);
 }
 animate();
